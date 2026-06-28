@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PIES Tracker v1.2</title>
+
+<!-- Leaflet -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- SheetJS -->
+<script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+<!-- proj4 -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.js"></script>
+<!-- shpjs -->
+<script src="https://unpkg.com/shpjs@4.0.4/dist/shp.js"></script>
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600&family=Inter:wght@300;400;500;600&display=swap');
+
+*{margin:0;padding:0;box-sizing:border-box;}
+
+:root{
+  --bg:#0a0a0f;
+  --surface:#111118;
+  --panel:#16161f;
+  --border:#222230;
+  --accent:#00d4ff;
+  --green:#00ff88;
+  --red:#ff3b5c;
+  --amber:#ffaa00;
+  --text:#e0e0f0;
+  --muted:#5a5a7a;
+  --mono:'JetBrains Mono',monospace;
+  --sans:'Inter',sans-serif;
+}
+
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:13px;height:100vh;display:flex;flex-direction:column;overflow:hidden;}
+
+/* TOPBAR */
+.topbar{display:flex;align-items:center;gap:12px;padding:0 16px;height:46px;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;}
+.logo{font-family:var(--mono);font-size:14px;font-weight:600;color:var(--accent);letter-spacing:.08em;display:flex;align-items:center;gap:8px;}
+.logo-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);animation:logopulse 2s ease-in-out infinite;}
+@keyframes logopulse{0%,100%{opacity:1;}50%{opacity:.4;}}
+.topbar-sep{width:1px;height:20px;background:var(--border);}
+.topbar-spacer{flex:1;}
+
+.utm-btn{font-family:var(--mono);font-size:11px;color:var(--amber);background:rgba(255,170,0,.08);border:1px solid rgba(255,170,0,.25);border-radius:4px;padding:5px 10px;cursor:pointer;display:flex;align-items:center;gap:6px;transition:all .15s;}
+.utm-btn:hover{background:rgba(255,170,0,.16);}
+
+.btn{display:flex;align-items:center;gap:6px;padding:5px 13px;border-radius:5px;border:1px solid var(--border);background:var(--panel);color:var(--muted);font-family:var(--sans);font-size:12px;cursor:pointer;transition:all .15s;}
+.btn:hover{border-color:var(--accent);color:var(--accent);}
+.btn.loaded{border-color:var(--accent);color:var(--accent);background:rgba(0,212,255,.06);}
+
+/* TABS */
+.tabs-row{display:flex;align-items:stretch;padding:0 16px;gap:2px;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;}
+.tab{padding:9px 18px;font-family:var(--mono);font-size:12px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;transition:all .15s;display:flex;align-items:center;gap:7px;letter-spacing:.04em;user-select:none;}
+.tab:hover{color:var(--text);}
+.tab.active{color:var(--accent);border-bottom-color:var(--accent);}
+.tab-count{font-size:10px;background:rgba(0,212,255,.1);color:var(--accent);border-radius:10px;padding:1px 6px;}
+.tab-add{padding:9px 12px;color:var(--muted);cursor:pointer;font-size:18px;border-bottom:2px solid transparent;display:flex;align-items:center;line-height:1;}
+.tab-add:hover{color:var(--accent);}
+
+/* MAIN */
+.main{display:flex;flex:1;overflow:hidden;}
+
+/* LEFT PANEL */
+.left-panel{width:256px;flex-shrink:0;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;}
+.panel-header{padding:10px 14px 8px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--muted);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;}
+.stats-row{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--border);border-bottom:1px solid var(--border);}
+.stat-cell{background:var(--panel);padding:9px 14px;display:flex;flex-direction:column;gap:2px;}
+.stat-val{font-family:var(--mono);font-size:20px;font-weight:600;}
+.stat-val.green{color:var(--green);}
+.stat-val.red{color:var(--red);}
+.stat-label{font-size:10px;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;}
+
+.pies-list{flex:1;overflow-y:auto;padding:4px 0;}
+.pies-list::-webkit-scrollbar{width:3px;}
+.pies-list::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+
+.pies-item{display:flex;align-items:center;gap:9px;padding:7px 14px;cursor:pointer;transition:background .1s;border-left:2px solid transparent;}
+.pies-item:hover{background:rgba(255,255,255,.03);}
+.pies-item.selected{background:rgba(0,212,255,.05);border-left-color:var(--accent);}
+.pies-item.no-coords{opacity:.45;}
+
+.dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;}
+.dot.green{background:var(--green);box-shadow:0 0 6px var(--green);animation:dotpulse 1.4s ease-in-out infinite;}
+.dot.red{background:var(--red);box-shadow:0 0 5px var(--red);}
+.dot.gray{background:var(--muted);}
+@keyframes dotpulse{0%,100%{opacity:1;box-shadow:0 0 6px var(--green);}50%{opacity:.25;box-shadow:0 0 2px var(--green);}}
+
+.pies-name{font-family:var(--mono);font-size:12px;font-weight:600;min-width:52px;}
+.pies-addr{font-family:var(--mono);font-size:11px;color:var(--muted);}
+.pies-batt{margin-left:auto;font-family:var(--mono);font-size:11px;}
+.batt-high{color:var(--green);}
+.batt-mid{color:var(--amber);}
+.batt-low{color:var(--red);}
+
+/* SHP section */
+.shp-section{border-top:1px solid var(--border);padding:9px 13px;display:flex;flex-direction:column;gap:6px;}
+.shp-label{font-size:10px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;font-family:var(--mono);}
+.shp-drop{border:1px dashed var(--border);border-radius:5px;padding:7px 10px;text-align:center;font-size:11px;color:var(--muted);cursor:pointer;transition:all .15s;font-family:var(--mono);}
+.shp-drop:hover{border-color:var(--accent);color:var(--accent);}
+.shp-loaded{display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11px;color:var(--accent);background:rgba(0,212,255,.06);border:1px solid rgba(0,212,255,.2);border-radius:5px;padding:5px 9px;}
+.shp-remove{margin-left:auto;color:var(--muted);cursor:pointer;font-size:14px;line-height:1;}
+.shp-remove:hover{color:var(--red);}
+
+/* MAP */
+#map{flex:1;position:relative;}
+.leaflet-container{width:100%;height:100%;background:#0d1a2a !important;}
+.leaflet-tile{}
+
+/* Custom marker */
+.pies-marker{width:14px;height:14px;border-radius:50%;border:2px solid rgba(0,0,0,.4);cursor:pointer;}
+.pies-marker.green{background:var(--green);box-shadow:0 0 0 3px rgba(0,255,136,.2),0 0 10px var(--green);}
+.pies-marker.red{background:var(--red);box-shadow:0 0 0 3px rgba(255,59,92,.2),0 0 8px var(--red);}
+.pies-marker.gray{background:var(--muted);box-shadow:none;}
+.pies-marker.green{animation:mappulse 1.4s ease-in-out infinite;}
+@keyframes mappulse{
+  0%,100%{box-shadow:0 0 0 3px rgba(0,255,136,.2),0 0 10px var(--green);}
+  50%{box-shadow:0 0 0 8px rgba(0,255,136,.04),0 0 3px var(--green);}
+}
+
+/* Leaflet popup dark */
+.leaflet-popup-content-wrapper{background:var(--panel)!important;border:1px solid var(--border)!important;border-radius:8px!important;box-shadow:0 8px 32px rgba(0,0,0,.6),0 0 0 1px rgba(0,212,255,.1)!important;padding:0!important;}
+.leaflet-popup-content{margin:0!important;width:270px!important;}
+.leaflet-popup-tip{background:var(--panel)!important;}
+.leaflet-popup-close-button{color:var(--muted)!important;font-size:16px!important;top:8px!important;right:8px!important;}
+.leaflet-popup-close-button:hover{color:var(--text)!important;}
+
+.popup-header{display:flex;align-items:center;gap:9px;padding:9px 13px;background:rgba(0,212,255,.05);border-bottom:1px solid var(--border);border-radius:8px 8px 0 0;}
+.popup-title{font-family:var(--mono);font-size:14px;font-weight:600;color:var(--accent);}
+.popup-addr{font-family:var(--mono);font-size:11px;color:var(--muted);margin-left:auto;}
+.popup-body{padding:9px 13px;display:flex;flex-direction:column;gap:4px;}
+.popup-row{display:flex;justify-content:space-between;align-items:center;padding:2px 0;}
+.popup-key{font-size:11px;color:#8888aa;font-family:var(--mono);}
+.popup-val{font-size:11px;font-family:var(--mono);font-weight:500;color:#ffffff;}
+.popup-val.green{color:var(--green);}
+.popup-val.red{color:var(--red);}
+.popup-val.amber{color:var(--amber);}
+.popup-divider{height:1px;background:var(--border);margin:3px 0;}
+.batt-wrap{display:flex;align-items:center;gap:7px;}
+.batt-bar{width:55px;height:5px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden;}
+.batt-fill{height:100%;border-radius:3px;}
+.status-pill{font-size:10px;padding:2px 7px;border-radius:10px;font-family:var(--mono);}
+.pill-good{background:rgba(0,255,136,.1);color:var(--green);border:1px solid rgba(0,255,136,.25);}
+
+/* BOTTOM BAR */
+.bottom-bar{height:26px;background:var(--surface);border-top:1px solid var(--border);display:flex;align-items:center;gap:14px;padding:0 14px;flex-shrink:0;}
+.status-item{display:flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10px;color:var(--muted);}
+.sdot{width:6px;height:6px;border-radius:50%;}
+
+/* UTM MODAL */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9999;display:flex;align-items:center;justify-content:center;display:none;}
+.modal-overlay.show{display:flex;}
+.modal{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:20px;width:340px;box-shadow:0 16px 48px rgba(0,0,0,.8);}
+.modal-title{font-family:var(--mono);font-size:13px;color:var(--accent);margin-bottom:14px;letter-spacing:.06em;}
+.modal label{font-size:11px;color:var(--muted);font-family:var(--mono);display:block;margin-bottom:5px;}
+.modal select,.modal input{width:100%;background:var(--surface);border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:12px;padding:7px 10px;border-radius:5px;outline:none;margin-bottom:12px;}
+.modal select:focus,.modal input:focus{border-color:var(--accent);}
+.modal-btns{display:flex;gap:8px;justify-content:flex-end;margin-top:4px;}
+.modal-btn{padding:6px 16px;border-radius:5px;font-family:var(--mono);font-size:12px;cursor:pointer;border:1px solid var(--border);background:var(--surface);color:var(--muted);transition:all .15s;}
+.modal-btn.primary{background:rgba(0,212,255,.1);color:var(--accent);border-color:rgba(0,212,255,.3);}
+.modal-btn:hover{border-color:var(--accent);color:var(--accent);}
+
+/* hidden file input */
+input[type=file]{display:none;}
+
+/* LAYER SWITCHER */
+.layer-switcher{position:absolute;top:12px;right:12px;z-index:1000;display:flex;flex-direction:column;gap:5px;}
+.layer-btn{font-family:var(--mono);font-size:11px;padding:6px 12px;border-radius:5px;border:1px solid rgba(255,255,255,.15);background:rgba(10,10,15,.82);color:rgba(255,255,255,.5);cursor:pointer;transition:all .15s;backdrop-filter:blur(4px);text-align:left;white-space:nowrap;}
+.layer-btn:hover{border-color:var(--accent);color:var(--accent);}
+.layer-btn.active{border-color:var(--accent);color:var(--accent);background:rgba(0,212,255,.1);}
+
+/* DEPTH LEGEND */
+.depth-legend{position:absolute;bottom:36px;right:12px;z-index:1000;background:rgba(10,10,15,.85);border:1px solid var(--border);border-radius:6px;padding:8px 11px;backdrop-filter:blur(4px);display:none;}
+.depth-legend.show{display:block;}
+.legend-title{font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:.08em;margin-bottom:6px;}
+.legend-bar{width:130px;height:10px;border-radius:3px;background:linear-gradient(to right,#08306b,#2171b5,#6baed6,#bdd7e7,#eff3ff,#fff5f0,#fcbba1,#fc9272,#fb6a4a,#de2d26,#a50f15);margin-bottom:4px;}
+.legend-labels{display:flex;justify-content:space-between;font-family:var(--mono);font-size:9px;color:var(--muted);}
+</style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<div class="topbar">
+  <div class="logo"><div class="logo-dot"></div>PIES TRACKER</div>
+  <div class="topbar-sep"></div>
+  <button class="utm-btn" onclick="openUTM()">
+    <svg width="11" height="11" viewBox="0 0 11 11" fill="none"><circle cx="5.5" cy="5.5" r="4.5" stroke="currentColor" stroke-width="1.2"/><line x1="5.5" y1="1" x2="5.5" y2="10" stroke="currentColor" stroke-width="1"/><line x1="1" y1="5.5" x2="10" y2="5.5" stroke="currentColor" stroke-width="1"/></svg>
+    <span id="utm-label">UTM Zone 15N</span>
+  </button>
+  <div class="topbar-spacer"></div>
+  <button class="btn" id="xlsx-btn" onclick="document.getElementById('xlsx-input').click()">
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1v7M3 4l3-3 3 3M2 10h8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+    Load XLSX
+  </button>
+  <input type="file" id="xlsx-input" accept=".xlsx,.xlsm,.xls" onchange="loadXLSX(event)">
+</div>
+
+<!-- TABS -->
+<div class="tabs-row" id="tabs-row">
+  <div class="tab-add" onclick="addTab()" title="Add project tab">+</div>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+  <div class="left-panel">
+    <div class="panel-header">
+      <span id="panel-title">PIES LIST</span>
+      <span id="panel-count" style="color:var(--accent)">—</span>
+    </div>
+    <div class="stats-row">
+      <div class="stat-cell">
+        <div class="stat-val green" id="stat-inwater">0</div>
+        <div class="stat-label">In Water</div>
+      </div>
+      <div class="stat-cell">
+        <div class="stat-val red" id="stat-recovered">0</div>
+        <div class="stat-label">Recovered</div>
+      </div>
+    </div>
+    <div class="pies-list" id="pies-list">
+      <div style="padding:20px 14px;font-family:var(--mono);font-size:11px;color:var(--muted);text-align:center;line-height:1.8;">Load an XLSX file<br>to get started</div>
+    </div>
+    <div class="shp-section">
+      <div class="shp-label">Shapefile — <span id="shp-tab-label">—</span></div>
+      <div id="shp-drop" class="shp-drop" onclick="document.getElementById('shp-input').click()">
+        ▲ Select shapefile files<br><span style="font-size:10px;opacity:.6">Select .shp + .dbf + .prj together</span>
+      </div>
+      <div id="shp-loaded" class="shp-loaded" style="display:none;">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2 10V4l4-3 4 3v6H8V7H4v3H2Z" stroke="currentColor" stroke-width="1.1" fill="none"/></svg>
+        <span id="shp-filename">—</span>
+        <span class="shp-remove" onclick="removeShapefile()">✕</span>
+      </div>
+      <input type="file" id="shp-input" accept="*" multiple onchange="loadShapefile(event)">
+    </div>
+  </div>
+
+  <div id="map" style="position:relative;flex:1;">
+    <div class="layer-switcher">
+      <button class="layer-btn" id="lbtn-satellite" onclick="setLayer('satellite')">🛰 Satellite</button>
+      <button class="layer-btn active" id="lbtn-gebco" onclick="setLayer('gebco')">🌊 Bathymetry</button>
+      <button class="layer-btn" id="lbtn-combo" onclick="setLayer('combo')">⊕ Combo</button>
+    </div>
+    <div class="depth-legend" id="depth-legend">
+      <div class="legend-title">DEPTH (m)</div>
+      <div class="legend-bar"></div>
+      <div class="legend-labels"><span>-8000</span><span>-4000</span><span>0</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- BOTTOM BAR -->
+<div class="bottom-bar">
+  <div class="status-item"><div class="sdot" style="background:var(--green);box-shadow:0 0 4px var(--green)"></div><span id="bot-inwater">0 in water</span></div>
+  <div class="status-item"><div class="sdot" style="background:var(--red)"></div><span id="bot-recovered">0 recovered</span></div>
+  <div style="flex:1"></div>
+  <div class="status-item" id="bot-utm">UTM 15N → WGS84</div>
+  <div class="status-item" style="color:var(--border)">|</div>
+  <div class="status-item" id="bot-tab">No data</div>
+</div>
+
+<!-- UTM MODAL -->
+<div class="modal-overlay" id="utm-modal">
+  <div class="modal">
+    <div class="modal-title">▸ UTM PROJECTION SETTINGS</div>
+    <label>Hemisphere</label>
+    <select id="utm-hemi">
+      <option value="N">Northern (N)</option>
+      <option value="S">Southern (S)</option>
+    </select>
+    <label>Zone number (1–60)</label>
+    <input type="number" id="utm-zone-input" value="15" min="1" max="60">
+    <div style="font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:-8px;margin-bottom:10px;">
+      EPSG: <span id="utm-epsg-preview">32615</span>
+    </div>
+    <div class="modal-btns">
+      <button class="modal-btn" onclick="closeUTM()">Cancel</button>
+      <button class="modal-btn primary" onclick="applyUTM()">Apply</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── STATE ───────────────────────────────────────────────────────────────────
+let utmZone = 15;
+let utmHemi = 'N';
+let projects = {};      // { tabId: { name, data:[], markers:[], shpLayer, shpFiles:{} } }
+let activeTab = null;
+let tabCounter = 0;
+let map = null;
+let selectedItem = null;
+
+// ─── MAP LAYERS ───────────────────────────────────────────────────────────────
+let layerSatellite, layerGEBCO, layerGEBCOshaded;
+let currentLayerMode = 'gebco';
+
+function initMap() {
+  map = L.map('map', {
+    center: [25, -90],
+    zoom: 5,
+    zoomControl: true,
+    preferCanvas: true
+  });
+
+  // Esri World Imagery (satellite)
+  layerSatellite = L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    {attribution:'Esri World Imagery', maxZoom:19}
+  );
+
+  // GEBCO bathymetry (coloured relief)
+  layerGEBCO = L.tileLayer(
+    'https://tiles.arcgis.com/tiles/C8EMgrsFcRFL6LrL/arcgis/rest/services/GEBCO_2014_Global_Bathymetry/MapServer/tile/{z}/{y}/{x}',
+    {attribution:'GEBCO 2014', maxZoom:10, opacity:1}
+  );
+
+  // GEBCO hillshaded (overlay for combo)
+  layerGEBCOshaded = L.tileLayer(
+    'https://tiles.arcgis.com/tiles/C8EMgrsFcRFL6LrL/arcgis/rest/services/GEBCO_basemap_NCEI/MapServer/tile/{z}/{y}/{x}',
+    {attribution:'GEBCO / NCEI', maxZoom:10, opacity:0.55}
+  );
+
+  // Start with GEBCO
+  layerGEBCO.addTo(map);
+  document.getElementById('depth-legend').classList.add('show');
+}
+
+function setLayer(mode) {
+  currentLayerMode = mode;
+  // Remove all base layers
+  [layerSatellite, layerGEBCO, layerGEBCOshaded].forEach(l => { if(map.hasLayer(l)) map.removeLayer(l); });
+
+  document.querySelectorAll('.layer-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('depth-legend').classList.remove('show');
+
+  if(mode === 'satellite') {
+    layerSatellite.addTo(map);
+    document.getElementById('lbtn-satellite').classList.add('active');
+  } else if(mode === 'gebco') {
+    layerGEBCO.addTo(map);
+    document.getElementById('lbtn-gebco').classList.add('active');
+    document.getElementById('depth-legend').classList.add('show');
+  } else if(mode === 'combo') {
+    layerSatellite.addTo(map);
+    layerGEBCOshaded.addTo(map);
+    document.getElementById('lbtn-combo').classList.add('active');
+    document.getElementById('depth-legend').classList.add('show');
+  }
+
+  // Re-bring markers to front
+  if(activeTab) {
+    const p = projects[activeTab];
+    p.markers.forEach(m => { if(map.hasLayer(m)) m.bringToFront && m.bringToFront(); });
+  }
+}
+
+// ─── UTM → WGS84 ─────────────────────────────────────────────────────────────
+function utmToLatLon(easting, northing) {
+  const epsg = utmHemi === 'N' ? 32600 + utmZone : 32700 + utmZone;
+  const src = `+proj=utm +zone=${utmZone} +${utmHemi === 'N' ? 'north' : 'south'} +datum=WGS84 +units=m +no_defs`;
+  const dst = '+proj=longlat +datum=WGS84 +no_defs';
+  try {
+    const [lon, lat] = proj4(src, dst, [easting, northing]);
+    return [lat, lon];
+  } catch(e) {
+    return null;
+  }
+}
+
+// ─── UTM MODAL ───────────────────────────────────────────────────────────────
+function openUTM() {
+  document.getElementById('utm-zone-input').value = utmZone;
+  document.getElementById('utm-hemi').value = utmHemi;
+  updateEPSGPreview();
+  document.getElementById('utm-modal').classList.add('show');
+}
+function closeUTM() {
+  document.getElementById('utm-modal').classList.remove('show');
+}
+function updateEPSGPreview() {
+  const z = parseInt(document.getElementById('utm-zone-input').value) || 15;
+  const h = document.getElementById('utm-hemi').value;
+  document.getElementById('utm-epsg-preview').textContent = (h === 'N' ? 32600 + z : 32700 + z);
+}
+document.getElementById('utm-zone-input').addEventListener('input', updateEPSGPreview);
+document.getElementById('utm-hemi').addEventListener('change', updateEPSGPreview);
+
+function applyUTM() {
+  utmZone = parseInt(document.getElementById('utm-zone-input').value) || 15;
+  utmHemi = document.getElementById('utm-hemi').value;
+  document.getElementById('utm-label').textContent = `UTM Zone ${utmZone}${utmHemi}`;
+  document.getElementById('bot-utm').textContent = `UTM ${utmZone}${utmHemi} → WGS84`;
+  closeUTM();
+  // Re-render all tabs
+  Object.keys(projects).forEach(tid => renderMarkers(tid));
+  if (activeTab) fitTab(activeTab);
+}
+
+// ─── XLSX LOAD ───────────────────────────────────────────────────────────────
+function loadXLSX(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const wb = XLSX.read(e.target.result, {type:'array', cellDates:true});
+    // Clear existing projects
+    Object.keys(projects).forEach(tid => removeTabById(tid));
+    projects = {};
+    activeTab = null;
+    document.getElementById('tabs-row').innerHTML = '<div class="tab-add" onclick="addTab()" title="Add project tab">+</div>';
+
+    wb.SheetNames.forEach(name => {
+      const ws = wb.Sheets[name];
+      const rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:null, raw:false});
+      // Find header row (contains 'Location')
+      let headerIdx = -1;
+      for(let i=0;i<rows.length;i++){
+        if(rows[i] && rows[i].some(c => c && String(c).toLowerCase().includes('location'))) {
+          headerIdx = i; break;
+        }
+      }
+      if(headerIdx < 0) return;
+      const headers = rows[headerIdx].map(h => h ? String(h).trim() : '');
+      const data = [];
+      for(let i=headerIdx+1;i<rows.length;i++){
+        const row = rows[i];
+        if(!row || row.every(c=>c==null)) continue;
+        const obj = {};
+        headers.forEach((h,j) => obj[h] = row[j] != null ? row[j] : null);
+        // Normalise keys
+        const loc = obj['Location'];
+        if(!loc) continue;
+        const batt = parseFloat(obj['Batt.level']);
+        data.push({
+          location: String(loc),
+          address: obj['Address'],
+          uid: obj['UID'],
+          serial: obj['Serial'],
+          endcap: obj['Endcap SN'],
+          firmware: obj['Firmware'],
+          certificate: obj['Certificate'],
+          batt: isNaN(batt) ? null : Math.round(batt <= 1 ? batt*100 : batt),
+          report6g: obj['6G report'],
+          easting: parseFloat(obj['Easting (m)']),
+          northing: parseFloat(obj['Northing (m)']),
+          status: obj['Status'],
+          logInterval: obj['Log interval / Offset'],
+          deployed: obj['Deployed date'],
+          recovered: obj['Recovery date'],
+          deployedComment: obj['Deployed Comment'],
+          recoveryComment: obj['Recovery Comment'],
+        });
+      }
+      if(data.length === 0) return;
+      const tid = 'tab_' + (++tabCounter);
+      projects[tid] = {name, data, markers:[], shpLayer:null, shpFiles:{}};
+      addTabEl(tid, name, data.length);
+    });
+
+    const firstTab = Object.keys(projects)[0];
+    if(firstTab) switchTab(firstTab);
+    document.getElementById('xlsx-btn').classList.add('loaded');
+    document.getElementById('xlsx-btn').textContent = '✓ ' + file.name.replace(/\.xlsx?$/i,'');
+  };
+  reader.readAsArrayBuffer(file);
+  event.target.value = '';
+}
+
+// ─── TABS ─────────────────────────────────────────────────────────────────────
+function addTabEl(tid, name, count) {
+  const addBtn = document.querySelector('.tab-add');
+  const el = document.createElement('div');
+  el.className = 'tab';
+  el.id = 'tab_el_' + tid;
+  el.dataset.tid = tid;
+  el.innerHTML = `<svg width="9" height="9" viewBox="0 0 9 9" fill="none"><circle cx="4.5" cy="4.5" r="3.5" stroke="currentColor" stroke-width="1.2"/></svg>
+    ${name.toUpperCase()} <span class="tab-count" id="tc_${tid}">${count}</span>`;
+  el.onclick = () => switchTab(tid);
+  document.getElementById('tabs-row').insertBefore(el, addBtn);
+}
+
+function removeTabById(tid) {
+  const p = projects[tid];
+  if(!p) return;
+  p.markers.forEach(m => map && map.removeLayer(m));
+  if(p.shpLayer) map && map.removeLayer(p.shpLayer);
+  const el = document.getElementById('tab_el_' + tid);
+  if(el) el.remove();
+  delete projects[tid];
+}
+
+function addTab() {
+  const name = prompt('Project name (e.g. ENG11):');
+  if(!name || !name.trim()) return;
+  const tid = 'tab_' + (++tabCounter);
+  projects[tid] = {name: name.trim(), data:[], markers:[], shpLayer:null, shpFiles:{}};
+  addTabEl(tid, name.trim(), 0);
+  switchTab(tid);
+}
+
+function switchTab(tid) {
+  // Hide all markers except active
+  Object.keys(projects).forEach(t => {
+    const p = projects[t];
+    p.markers.forEach(m => { if(map.hasLayer(m)) map.removeLayer(m); });
+    if(p.shpLayer && map.hasLayer(p.shpLayer)) map.removeLayer(p.shpLayer);
+  });
+
+  activeTab = tid;
+  // Update tab styling
+  document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+  const el = document.getElementById('tab_el_' + tid);
+  if(el) el.classList.add('active');
+
+  const p = projects[tid];
+  // Show markers
+  if(p.markers.length === 0 && p.data.length > 0) renderMarkers(tid);
+  p.markers.forEach(m => map.addLayer(m));
+  if(p.shpLayer) map.addLayer(p.shpLayer);
+
+  renderList(tid);
+  updateStats(tid);
+  updateShpUI(tid);
+  fitTab(tid);
+  document.getElementById('bot-tab').textContent = `${p.name.toUpperCase()} · ${p.data.length} PIES`;
+  document.getElementById('shp-tab-label').textContent = p.name.toUpperCase();
+}
+
+// ─── MARKERS ─────────────────────────────────────────────────────────────────
+function renderMarkers(tid) {
+  const p = projects[tid];
+  // Remove old
+  p.markers.forEach(m => { try{map.removeLayer(m);}catch(e){} });
+  p.markers = [];
+
+  p.data.forEach((d, idx) => {
+    if(isNaN(d.easting) || isNaN(d.northing)) return;
+    const ll = utmToLatLon(d.easting, d.northing);
+    if(!ll) return;
+
+    const isInWater = d.deployed && !d.recovered;
+    const cls = isInWater ? 'green' : (d.recovered ? 'red' : 'gray');
+
+    const icon = L.divIcon({
+      className: '',
+      html: `<div class="pies-marker ${cls}"></div>`,
+      iconSize: [14,14],
+      iconAnchor: [7,7],
+      popupAnchor: [0,-10]
+    });
+
+    const marker = L.marker(ll, {icon});
+    marker.bindPopup(buildPopup(d), {maxWidth:290, className:'dark-popup'});
+    marker.on('click', () => selectItem(tid, idx));
+    p.markers.push(marker);
+    if(activeTab === tid) map.addLayer(marker);
+  });
+}
+
+function buildPopup(d) {
+  const isInWater = d.deployed && !d.recovered;
+  const dotCls = isInWater ? 'green' : (d.recovered ? 'red' : 'gray');
+  const battColor = d.batt >= 75 ? 'var(--green)' : d.batt >= 50 ? 'var(--amber)' : 'var(--red)';
+  const battCls = d.batt >= 75 ? 'green' : d.batt >= 50 ? 'amber' : 'red';
+
+  const row = (k, v, cls='') => v != null && v !== ''
+    ? `<div class="popup-row"><span class="popup-key">${k}</span><span class="popup-val ${cls}">${v}</span></div>`
+    : '';
+
+  const fmtDate = v => {
+    if(!v) return null;
+    if(v instanceof Date) return v.toLocaleDateString('en-GB');
+    return String(v);
+  };
+
+  return `
+  <div class="popup-header">
+    <div class="dot ${dotCls}" style="width:10px;height:10px;flex-shrink:0"></div>
+    <div class="popup-title">${d.location}</div>
+    ${d.address ? `<div class="popup-addr">Addr: ${d.address}</div>` : ''}
+  </div>
+  <div class="popup-body">
+    ${row('Status', d.status ? `<span class="status-pill pill-good">${d.status}</span>` : '—')}
+    ${d.batt != null ? `<div class="popup-row">
+      <span class="popup-key">Battery</span>
+      <div class="batt-wrap">
+        <div class="batt-bar"><div class="batt-fill" style="width:${d.batt}%;background:${battColor}"></div></div>
+        <span class="popup-val ${battCls}">${d.batt}%</span>
+      </div>
+    </div>` : ''}
+    ${row('6G Report', d.report6g || '—')}
+    ${row('Log Interval', d.logInterval != null ? d.logInterval + ' s' : null)}
+    <div class="popup-divider"></div>
+    ${row('Deployed', fmtDate(d.deployed))}
+    ${row('Recovered', fmtDate(d.recovered), 'red')}
+    ${d.deployedComment ? row('Deploy note', d.deployedComment) : ''}
+    ${d.recoveryComment ? row('Recovery note', d.recoveryComment) : ''}
+    <div class="popup-divider"></div>
+    ${row('Easting', d.easting ? d.easting.toLocaleString() : null)}
+    ${row('Northing', d.northing ? d.northing.toLocaleString() : null)}
+    ${row('UID', d.uid)}
+    ${row('Serial', d.serial)}
+    ${row('Endcap SN', d.endcap)}
+    ${row('Firmware', d.firmware)}
+  </div>`;
+}
+
+// ─── LIST ─────────────────────────────────────────────────────────────────────
+function renderList(tid) {
+  const p = projects[tid];
+  const list = document.getElementById('pies-list');
+  document.getElementById('panel-title').textContent = `PIES LIST — ${p.name.toUpperCase()}`;
+  document.getElementById('panel-count').textContent = `${p.data.length} units`;
+
+  if(p.data.length === 0) {
+    list.innerHTML = `<div style="padding:20px 14px;font-family:var(--mono);font-size:11px;color:var(--muted);text-align:center;">No data in this tab</div>`;
+    return;
+  }
+
+  list.innerHTML = p.data.map((d, idx) => {
+    const isInWater = d.deployed && !d.recovered;
+    const hasCoords = !isNaN(d.easting) && !isNaN(d.northing);
+    const dotCls = !hasCoords ? 'gray' : (isInWater ? 'green' : (d.recovered ? 'red' : 'gray'));
+    const battCls = d.batt == null ? '' : d.batt >= 75 ? 'batt-high' : d.batt >= 50 ? 'batt-mid' : 'batt-low';
+    return `<div class="pies-item ${hasCoords?'':'no-coords'}" id="pi_${tid}_${idx}" onclick="selectItem('${tid}',${idx})">
+      <div class="dot ${dotCls}"></div>
+      <span class="pies-name">${d.location}</span>
+      <span class="pies-addr">${d.address || '—'}</span>
+      ${d.batt != null ? `<span class="pies-batt ${battCls}">${d.batt}%</span>` : '<span class="pies-batt" style="color:var(--muted)">—</span>'}
+    </div>`;
+  }).join('');
+}
+
+function selectItem(tid, idx) {
+  if(activeTab !== tid) return;
+  // Deselect previous
+  document.querySelectorAll('.pies-item.selected').forEach(el => el.classList.remove('selected'));
+  const el = document.getElementById(`pi_${tid}_${idx}`);
+  if(el) el.classList.add('selected');
+
+  // Open marker popup
+  const p = projects[tid];
+  // Find marker for this index (markers only for items with coords)
+  let markerIdx = 0;
+  for(let i=0;i<idx;i++) {
+    const d = p.data[i];
+    if(!isNaN(d.easting) && !isNaN(d.northing)) markerIdx++;
+  }
+  const d = p.data[idx];
+  if(!isNaN(d.easting) && !isNaN(d.northing)) {
+    const m = p.markers[markerIdx];
+    if(m) {
+      map.setView(m.getLatLng(), Math.max(map.getZoom(), 10));
+      m.openPopup();
+    }
+  }
+}
+
+// ─── STATS ───────────────────────────────────────────────────────────────────
+function updateStats(tid) {
+  const p = projects[tid];
+  const inWater = p.data.filter(d => d.deployed && !d.recovered).length;
+  const recovered = p.data.filter(d => d.recovered).length;
+  document.getElementById('stat-inwater').textContent = inWater;
+  document.getElementById('stat-recovered').textContent = recovered;
+  document.getElementById('bot-inwater').textContent = `${inWater} in water`;
+  document.getElementById('bot-recovered').textContent = `${recovered} recovered`;
+}
+
+// ─── FIT MAP ─────────────────────────────────────────────────────────────────
+function fitTab(tid) {
+  const p = projects[tid];
+  if(p.markers.length === 0) return;
+  const group = L.featureGroup(p.markers.filter(m => map.hasLayer(m)));
+  if(group.getLayers().length > 0) map.fitBounds(group.getBounds().pad(.15));
+}
+
+// ─── SHAPEFILE ───────────────────────────────────────────────────────────────
+function updateShpUI(tid) {
+  const p = projects[tid];
+  document.getElementById('shp-tab-label').textContent = p.name.toUpperCase();
+  if(p.shpLayer) {
+    document.getElementById('shp-drop').style.display = 'none';
+    document.getElementById('shp-loaded').style.display = 'flex';
+    document.getElementById('shp-filename').textContent = (p.shpName || 'shapefile') + (p.shpFeatureCount ? ` · ${p.shpFeatureCount} feat.` : '');
+  } else {
+    document.getElementById('shp-drop').style.display = 'block';
+    document.getElementById('shp-loaded').style.display = 'none';
+  }
+}
+
+async function loadShapefile(event) {
+  if(!activeTab) return;
+  const files = Array.from(event.target ? event.target.files : event.files || []);
+  if(files.length === 0) return;
+
+  const tid = activeTab;
+  const p = projects[tid];
+
+  const shpFile = files.find(f => f.name.toLowerCase().endsWith('.shp'));
+  const dbfFile = files.find(f => f.name.toLowerCase().endsWith('.dbf'));
+  const prjFile = files.find(f => f.name.toLowerCase().endsWith('.prj'));
+
+  if(!shpFile) { alert('No .shp file found in selection'); return; }
+
+  const readBuf = f => new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = e => res(e.target.result);
+    r.onerror = () => rej(new Error('Failed to read ' + f.name));
+    r.readAsArrayBuffer(f);
+  });
+
+  try {
+    const shpBuf = await readBuf(shpFile);
+    const dbfBuf = dbfFile ? await readBuf(dbfFile) : null;
+
+    // Parse shapefile
+    let geojson;
+    try {
+      if(dbfBuf) {
+        geojson = await shp.combine([shp.parseShp(shpBuf), shp.parseDbf(dbfBuf)]);
+      } else {
+        const shapes = shp.parseShp(shpBuf);
+        geojson = {type:'FeatureCollection', features: shapes.map(g => ({type:'Feature',geometry:g,properties:{}}))};
+      }
+    } catch(parseErr) {
+      alert('Shapefile parse error:\n' + parseErr.message);
+      return;
+    }
+
+    if(!geojson || !geojson.features || geojson.features.length === 0) {
+      alert('Shapefile loaded but contains no features'); return;
+    }
+
+    console.log('SHP parsed:', geojson.features.length, 'features');
+    console.log('Sample coords:', JSON.stringify(geojson.features[0]?.geometry?.coordinates)?.substring(0,120));
+
+    // ── Detect projection and reproject ──────────────────────────────────────
+    let needsReproject = false;
+    let srcProj = null;
+
+    if(prjFile) {
+      try {
+        const prjText = await prjFile.text();
+        console.log('PRJ:', prjText.substring(0, 200));
+
+        const isGeographic = /GEOGCS|GCS_WGS|WGS_1984|WGS84/i.test(prjText);
+
+        if(!isGeographic) {
+          needsReproject = true;
+          // Try proj4 WKT parse
+          try {
+            proj4.defs('SHP_SRC', prjText);
+            srcProj = 'SHP_SRC';
+            console.log('proj4 accepted WKT');
+          } catch(e) {
+            // WKT failed — try to extract UTM zone from PRJ text
+            console.warn('proj4 WKT failed:', e.message, '— trying to extract UTM zone');
+            const zoneMatch = prjText.match(/Zone[_\s]*(\d+)/i) || prjText.match(/UTM.*?(\d{1,2})[NS]/i);
+            const hemiMatch = prjText.match(/North/i) ? 'N' : prjText.match(/South/i) ? 'S' : utmHemi;
+            const zone = zoneMatch ? parseInt(zoneMatch[1]) : utmZone;
+            const epsg = hemiMatch === 'N' ? 32600 + zone : 32700 + zone;
+            srcProj = `+proj=utm +zone=${zone} +${hemiMatch==='N'?'north':'south'} +datum=WGS84 +units=m +no_defs`;
+            console.log(`Falling back to UTM Zone ${zone}${hemiMatch} (EPSG:${epsg})`);
+          }
+        } else {
+          console.log('PRJ is geographic (WGS84), no reproject needed');
+        }
+      } catch(e) {
+        console.warn('PRJ read failed:', e.message);
+      }
+    }
+
+    // If no PRJ but coordinates look like UTM (large numbers), auto-reproject
+    if(!prjFile && !needsReproject) {
+      const sampleCoords = geojson.features[0]?.geometry?.coordinates;
+      const flat = sampleCoords ? JSON.stringify(sampleCoords).match(/-?\d+\.?\d*/g)?.map(Number) : [];
+      const hasLargeCoords = flat && flat.some(n => Math.abs(n) > 180);
+      if(hasLargeCoords) {
+        needsReproject = true;
+        srcProj = `+proj=utm +zone=${utmZone} +${utmHemi==='N'?'north':'south'} +datum=WGS84 +units=m +no_defs`;
+        console.log('No PRJ, large coords detected — assuming UTM', utmZone + utmHemi);
+      }
+    }
+
+    // Do reprojection
+    if(needsReproject && srcProj) {
+      try {
+        const transformer = proj4(srcProj, '+proj=longlat +datum=WGS84 +no_defs');
+
+        const reprojectCoords = c => {
+          if(!c || c.length === 0) return c;
+          // [x, y] pair (numbers)
+          if(typeof c[0] === 'number') {
+            const r = transformer.forward([c[0], c[1]]);
+            return c.length > 2 ? [r[0], r[1], c[2]] : r;
+          }
+          // nested array
+          return c.map(reprojectCoords);
+        };
+
+        geojson.features.forEach(f => {
+          if(!f.geometry || !f.geometry.coordinates) return;
+          f.geometry.coordinates = reprojectCoords(f.geometry.coordinates);
+        });
+
+        console.log('Reprojection done. Sample result:', JSON.stringify(geojson.features[0]?.geometry?.coordinates)?.substring(0,80));
+      } catch(reproErr) {
+        console.error('Reprojection error:', reproErr);
+        alert('Reprojection failed: ' + reproErr.message + '\nCheck UTM zone setting (currently ' + utmZone + utmHemi + ')');
+        return;
+      }
+    }
+
+    // Validate coords are in WGS84 range
+    const sampleFlat = JSON.stringify(geojson.features[0]?.geometry?.coordinates).match(/-?\d+\.?\d*/g)?.map(Number) || [];
+    const lons = sampleFlat.filter((n,i) => i%2===0);
+    const lats = sampleFlat.filter((n,i) => i%2===1);
+    const badCoords = lons.some(n => Math.abs(n) > 180) || lats.some(n => Math.abs(n) > 90);
+    if(badCoords) {
+      console.error('Coords still out of WGS84 range after reproject:', lons[0], lats[0]);
+      alert(`Coordinates still out of range after reprojection.\nlon=${lons[0]?.toFixed(2)}, lat=${lats[0]?.toFixed(2)}\nTry adjusting UTM zone (currently ${utmZone}${utmHemi}).`);
+      return;
+    }
+
+    // Remove old layer
+    if(p.shpLayer) map.removeLayer(p.shpLayer);
+
+    p.shpLayer = L.geoJSON(geojson, {
+      style: {
+        color: '#00d4ff',
+        weight: 2,
+        opacity: 0.85,
+        fillColor: '#00d4ff',
+        fillOpacity: 0.06,
+        dashArray: '7 4'
+      },
+      pointToLayer: (feature, ll) => L.circleMarker(ll, {radius:5, color:'#00d4ff', fillOpacity:0.6})
+    });
+
+    p.shpName = shpFile.name;
+    p.shpFeatureCount = geojson.features.length;
+    map.addLayer(p.shpLayer);
+
+    // Safe fitBounds — only if valid bounds
+    try {
+      const bounds = p.shpLayer.getBounds();
+      if(bounds.isValid()) {
+        map.fitBounds(bounds.pad(0.1));
+      } else {
+        console.warn('Shapefile bounds invalid, not fitting');
+      }
+    } catch(e) { console.warn('fitBounds error:', e); }
+
+    // Re-add PIES markers on top
+    if(p.markers.length > 0) p.markers.forEach(m => { if(!map.hasLayer(m)) map.addLayer(m); });
+
+    updateShpUI(tid);
+    console.log(`✓ Shapefile loaded OK: ${geojson.features.length} features`);
+
+  } catch(err) {
+    console.error('Shapefile load error:', err);
+    alert('Error loading shapefile:\n' + err.message);
+  }
+  if(event.target) event.target.value = '';
+}
+
+function removeShapefile() {
+  if(!activeTab) return;
+  const p = projects[activeTab];
+  if(p.shpLayer) { map.removeLayer(p.shpLayer); p.shpLayer = null; p.shpName = null; }
+  updateShpUI(activeTab);
+}
+
+// ─── DRAG & DROP for SHP ─────────────────────────────────────────────────────
+document.getElementById('shp-drop').addEventListener('dragover', e => { e.preventDefault(); e.currentTarget.style.borderColor='var(--accent)'; });
+document.getElementById('shp-drop').addEventListener('dragleave', e => { e.currentTarget.style.borderColor=''; });
+document.getElementById('shp-drop').addEventListener('drop', async e => {
+  e.preventDefault();
+  e.currentTarget.style.borderColor='';
+  const files = Array.from(e.dataTransfer.files);
+  // Fake a FileList-like event
+  const fakeEvent = { target:{ files, value:'' }, files };
+  await loadShapefile(fakeEvent);
+});
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+initMap();
+</script>
+</body>
+</html>
